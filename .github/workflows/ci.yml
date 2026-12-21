@@ -37,7 +37,7 @@ jobs:
           event_name = os.environ.get("EVENT_NAME", "")
           msg = os.environ.get("HEAD_COMMIT_MSG", "")
           raw = "all"
-          if event_name == "push":
+          if event_name in ("push", "pull_request"): 
               m = re.search(r"\[only:([a-zA-Z0-9_,-]+)\]", msg)
               if m:
                   raw = m.group(1)
