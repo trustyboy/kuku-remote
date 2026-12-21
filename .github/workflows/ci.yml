@@ -319,7 +319,7 @@ jobs:
   temporary-macos-app:
     name: Temporary macOS Intel app artifact
     if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/macos12-scstream'
-    runs-on: macos-latest
+    runs-on: macos-13
     env:
       MACOSX_DEPLOYMENT_TARGET: "12.3"
       COPYFILE_DISABLE: "1"
