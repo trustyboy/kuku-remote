@@ -3361,6 +3361,25 @@ static NSArray<SCWindow *> *kuku_macos_excluded_scwindows(
     return excluded;
 }
 
+// 构造整块显示器过滤器，规避 macOS 12 的排除型桌面过滤器无帧缺陷。
+// macOS 12 使用当前应用快照和例外窗口列表。macOS 13 及以上继续使用逐窗口排除，
+// 保持新应用窗口自动进入采集范围的行为。
+static SCContentFilter *kuku_macos_display_filter(
+    SCShareableContent *content,
+    SCDisplay *display,
+    NSArray<SCWindow *> *excludedWindows
+) {
+    if (@available(macOS 13.0, *)) {
+        return [[SCContentFilter alloc] initWithDisplay:display excludingWindows:excludedWindows];
+    }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+    return [[SCContentFilter alloc] initWithDisplay:display
+                              includingApplications:content.applications
+                                    exceptingWindows:excludedWindows];
+#pragma clang diagnostic pop
+}
+
 // 100% passive, zero-popup Screen Recording grant check via WindowServer metadata.
 // IMPORTANT: Never call `SCShareableContent` or `CGRequestScreenCaptureAccess` in any preflight
 // or polling path — `SCShareableContent` triggers a repeating macOS system consent modal whenever
@@ -3642,7 +3661,7 @@ static void kuku_maybe_refresh_excluded_windows_for_cap(KukuMacCaptureOutput *ca
             NSSet<NSNumber *> *mergedKnown = matchedIds
                 ? [matchedIds setByAddingObjectsFromSet:liveOwnExcluded]
                 : liveOwnExcluded;
-            SCContentFilter *newFilter = [[SCContentFilter alloc] initWithDisplay:target excludingWindows:excludedWins];
+            SCContentFilter *newFilter = kuku_macos_display_filter(content, target, excludedWins);
             [activeStream updateContentFilter:newFilter completionHandler:^(NSError * _Nullable updErr) {
                 @autoreleasepool {
                     BOOL sameStream = NO;
@@ -3889,7 +3908,7 @@ int kuku_macos_capture_start_ex(uint32_t display_id, uint32_t max_w, uint32_t ma
                 uint64_t exclGenSnap = atomic_load_explicit(&gExclusionGen, memory_order_acquire);
                 NSSet<NSNumber *> *matchedExcludedIds = nil;
                 NSArray<SCWindow *> *excludedWins = kuku_macos_excluded_scwindows(content, &matchedExcludedIds);
-                SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:target excludingWindows:excludedWins];
+                SCContentFilter *filter = kuku_macos_display_filter(content, target, excludedWins);
                 BOOL showCursor = atomic_load_explicit(&g_shows_cursor, memory_order_acquire) ? YES : NO;
                 SCStreamConfiguration *cfg = kuku_build_scstream_config(outW, outH, clampedFps, showCursor, useNv12);
 
@@ -4717,7 +4736,7 @@ void kuku_macos_capture_notify_display_resized(uint32_t display_id) {
                                 uint64_t exclGenSnap = atomic_load_explicit(&gExclusionGen, memory_order_acquire);
                                 NSSet<NSNumber *> *matchedIds = nil;
                                 NSArray<SCWindow *> *excludedWins = kuku_macos_excluded_scwindows(content, &matchedIds);
-                                SCContentFilter *freshFilter = [[SCContentFilter alloc] initWithDisplay:target excludingWindows:excludedWins];
+                                SCContentFilter *freshFilter = kuku_macos_display_filter(content, target, excludedWins);
                                 [activeStream updateContentFilter:freshFilter completionHandler:^(NSError * _Nullable updErr) {
                                     @autoreleasepool {
                                         if (updErr) {
@@ -5120,7 +5139,7 @@ static void kuku_ensure_dedicated_audio_started_async(uint32_t hintDisplayId) {
                 target = content.displays.firstObject;
             }
 
-            SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:target excludingWindows:@[]];
+            SCContentFilter *filter = kuku_macos_display_filter(content, target, @[]);
             SCStreamConfiguration *cfg = [[SCStreamConfiguration alloc] init];
             cfg.width = 64;
             cfg.height = 64;
@@ -6932,7 +6951,7 @@ static void kuku_macos_refresh_stream_filter_for_blackout(uint64_t blackoutGen, 
                 continue;
             }
 
-            SCContentFilter *newFilter = [[SCContentFilter alloc] initWithDisplay:target excludingWindows:excludedWins];
+            SCContentFilter *newFilter = kuku_macos_display_filter(content, target, excludedWins);
             dispatch_group_enter(grp);
             [activeStream updateContentFilter:newFilter completionHandler:^(NSError * _Nullable updErr) {
                 @autoreleasepool {
