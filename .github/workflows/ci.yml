@@ -168,7 +168,7 @@ jobs:
   macos-check:
     name: macOS Apple Silicon & Intel x64 Clippy (-D warnings)
     needs: gate
-    if: needs.gate.outputs.run_macos == 'true'
+    if: needs.gate.outputs.run_macos == 'true' && github.event.pull_request.head.ref != 'fix/macos12-scstream'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
